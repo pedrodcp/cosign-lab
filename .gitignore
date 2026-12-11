@@ -1,0 +1,10 @@
+# Never commit private keys
+*.key
+cosign.key
+
+# Signing artifacts and local junk
+*.sig
+*.bundle
+*.sigstore.json
+.env
+.DS_Store
