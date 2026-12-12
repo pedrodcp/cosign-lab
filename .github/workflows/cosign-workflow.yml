@@ -45,7 +45,21 @@ jobs:
                 DIGEST: ${{ steps.build.outputs.digest }}
               run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${IMAGE}@${DIGEST}"
 
+            # Cosign v3 stores signatures as OCI referrers. Docker Hub can take a
+            # few seconds to list a new referrer, so retry for up to a minute.
             - name: Verify the signature
               env:
                 DIGEST: ${{ steps.build.outputs.digest }}
-              run: cosign verify --key cosign.pub "${IMAGE}@${DIGEST}"
+              run: |
+                attempts=6
+                for attempt in $(seq 1 "${attempts}"); do
+                  if cosign verify --key cosign.pub "${IMAGE}@${DIGEST}"; then
+                    exit 0
+                  fi
+                  if [ "${attempt}" -lt "${attempts}" ]; then
+                    echo "Verification failed (attempt ${attempt}/${attempts}). The signature may not be listed yet, retrying in 10s..."
+                    sleep 10
+                  fi
+                done
+                echo "Verification still failing after ${attempts} attempts. See the cosign errors above."
+                exit 1
