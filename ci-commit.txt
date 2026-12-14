@@ -1,0 +1,1 @@
+Signed by pedrodcp/cosign-lab/.github/workflows/gitsign-commit.yml@refs/heads/main (run 49276114227) at 2026-12-14T11:30:23Z
