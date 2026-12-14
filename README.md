@@ -18,6 +18,8 @@ This repo signs things in two ways: with a key I manage myself, and "keyless", w
 | `cosign.pub` | The **public** key used to check the image signatures. It's safe to share. |
 | `.github/workflows/cosign-workflow.yml` | Builds, pushes, signs and verifies the container image. |
 | `.github/workflows/keyless-blob.yml` | Signs `sample.txt` without any key and saves the result for download. |
+| `.github/workflows/gitsign-commit.yml` | Makes a commit in CI, signs it keylessly with `gitsign`, verifies it and pushes it. |
+| `ci-commit.txt` | Created by the gitsign workflow; each run rewrites it so there is something to commit. |
 | `.gitignore` | Stops private keys and signature files from being committed by accident. |
 
 ## Workflow 1: Signing the container image with a key
@@ -67,6 +69,44 @@ cosign verify-blob --bundle fulcio.bundle \
 
 Here you don't trust a key. You trust an **identity**: "this file was signed by this workflow, in this repo, on `main`, using a GitHub-issued token".
 
+## Workflow 3: Keyless commit signing with gitsign
+
+**Runs:** only when started by hand from the **Actions** tab ("Run workflow").
+
+[`gitsign`](https://github.com/sigstore/gitsign) does for git commits what Workflow 2 does for files: it signs them with a short-lived Fulcio certificate and records them in Rekor, so no GPG or SSH key is needed.
+
+What it does, step by step:
+
+1. Downloads gitsign v0.18.0 and checks, with `cosign verify-blob`, that the binary was signed by the gitsign project's own release workflow.
+2. Tells git to sign commits with gitsign (`gpg.format x509`, `gpg.x509.program gitsign`).
+3. Writes `ci-commit.txt` and commits it. gitsign notices it is running in GitHub Actions and uses the job's OIDC token (`id-token: write`), so there is no browser login.
+4. Runs `gitsign verify` against the workflow's identity, then pushes the commit to the branch it ran on (this needs `contents: write`).
+
+A push made with the workflow's own `GITHUB_TOKEN` does not start other workflows, so this doesn't trigger Workflow 1.
+
+### Check it yourself
+
+```bash
+git pull
+gitsign verify \
+  --certificate-identity "https://github.com/pedrodcp/cosign-lab/.github/workflows/gitsign-commit.yml@refs/heads/main" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  <commit>
+```
+
+GitHub's web page will show these commits as **Unverified**. That's expected: GitHub doesn't trust Sigstore's certificate authority, so `gitsign verify` is the real check.
+
+### Signing my own commits locally
+
+This repo's `.git/config` also signs my local commits with gitsign. There the identity comes from logging in to GitHub in the browser, so the certificate names my GitHub no-reply email instead of a workflow:
+
+```bash
+gitsign verify \
+  --certificate-identity "11666987+pedrodcp@users.noreply.github.com" \
+  --certificate-oidc-issuer "https://github.com/login/oauth" \
+  HEAD
+```
+
 ## How secrets are kept safe
 
 - **No private key is in this repo, and none ever has been.** The signing key for Workflow 1 lives only in GitHub's secret store.
@@ -74,7 +114,7 @@ Here you don't trust a key. You trust an **identity**: "this file was signed by 
   - `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, for signing the image
   - `DOCKER_USERNAME` and `DOCKER_PASSWORD`, where the password is a Docker Hub access token with read and write access only
 - Secrets are passed to commands through environment variables, and GitHub hides them as `***` in the logs.
-- Each workflow only gets the permissions it needs (`contents: read`, plus `id-token: write` for the keyless one).
+- Each workflow only gets the permissions it needs: `contents: read` for Workflow 1, `contents: read` and `id-token: write` for Workflow 2, and `contents: write` and `id-token: write` for Workflow 3, which has to push its commit.
 - `.gitignore` blocks `*.key` files, and GitHub secret scanning and push protection are turned on as a backup.
 
 ## Which cosign version CI uses

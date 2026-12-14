@@ -1,0 +1,59 @@
+name: Keyless commit signing (gitsign)
+
+on:
+    workflow_dispatch:
+
+jobs:
+    sign-commit:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            id-token: write
+        env:
+            GITSIGN_VERSION: '0.18.0'
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Cosign
+              uses: sigstore/cosign-installer@v4.1.4
+              with:
+                cosign-release: 'v3.1.6'
+
+            - name: Install gitsign
+              run: |
+                base="https://github.com/sigstore/gitsign/releases/download/v${GITSIGN_VERSION}"
+                bin="gitsign_${GITSIGN_VERSION}_linux_amd64"
+                curl -fsSLO "${base}/${bin}"
+                curl -fsSLO "${base}/${bin}.bundle"
+                cosign verify-blob --bundle "${bin}.bundle" \
+                  --certificate-identity "https://github.com/sigstore/gitsign/.github/workflows/release.yml@refs/tags/v${GITSIGN_VERSION}" \
+                  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+                  "${bin}"
+                sudo install -m 0755 "${bin}" /usr/local/bin/gitsign
+                rm -f "${bin}" "${bin}.bundle"
+                gitsign --version
+
+            - name: Configure git to sign with gitsign
+              run: |
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git config gpg.format x509
+                git config gpg.x509.program gitsign
+                git config commit.gpgsign true
+
+            - name: Make a signed commit
+              run: |
+                echo "Signed by ${GITHUB_WORKFLOW_REF} (run ${GITHUB_RUN_ID}) at $(date -u +%Y-%m-%dT%H:%M:%SZ)" > ci-commit.txt
+                git add ci-commit.txt
+                git commit -m "CI: keyless gitsign commit (run ${GITHUB_RUN_ID})"
+
+            - name: Verify the commit signature
+              run: |
+                gitsign verify \
+                  --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+                  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+                  HEAD
+
+            - name: Push the commit
+              run: git push origin "HEAD:${GITHUB_REF_NAME}"
