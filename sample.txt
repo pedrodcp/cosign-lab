@@ -1,1 +1,1 @@
-Sample file to sign with Cosing
+Sample file to sign with Cosing v2 gitsign
